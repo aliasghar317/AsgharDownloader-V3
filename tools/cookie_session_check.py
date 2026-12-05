@@ -96,17 +96,43 @@ def main():
     )
 
     print("3) the start watchdog gives up in a reasonable time")
-    limits = re.findall(r'val limitMs = if \(mode == "fast"\) (\d+)_000L else (\d+)_000L', service)
-    check("the watchdog limit is written down", len(limits) == 1, limits)
-    if limits:
-        fast_s, full_s = int(limits[0][0]), int(limits[0][1])
-        check("the fast route gives up within a minute", 0 < fast_s <= 60, fast_s)
-        check("the full route gives up within two minutes", 0 < full_s <= 120, full_s)
-        check(
-            "the full route is not allowed to sit for four minutes",
-            full_s < 240,
-            full_s,
-        )
+    check("Facebook startup watchdog gives up quickly",
+          'platform == "Facebook" -> 20_000L' in service and
+          'platform == "Facebook" -> 5_000L' in service)
+    check("YouTube quick route hands off within 15 seconds",
+          'mode == "fast" -> 15_000L' in service)
+    check("YouTube full route stops within 45 seconds",
+          'mode == "full" -> 45_000L' in service)
+
+    print("3b) network/VPN errors do not invalidate a signed-in session")
+    check(
+        "HTTP 401/403 is treated as inconclusive rather than a dead cookie",
+        "if (code == 401 || code == 403) return State.DEAD" not in check_file and
+        "do not prove that the cookie" in check_file,
+    )
+    check(
+        "explicit sign-in refusals accumulate before a set is marked dead",
+        "previousFailures + 1" in check_file and
+        "putInt(\"$k.fail\", failures)" in check_file and
+        "entry.failures == 0" in check_file,
+    )
+    check(
+        "Facebook uses short startup retries",
+        'if (platform == "Facebook")' in service and
+        'request.addOption("--retries", "2")' in service and
+        'request.addOption("--socket-timeout", "12")' in service and
+        'platform != "Facebook" && !isResume' in service,
+    )
+    check(
+        "VPN fast-start skips the redundant anonymous attempt",
+        "val vpnConnected = isVpnActive()" in service and
+        "if (vpnConnected) {\n                listOf(activeSet, \"\")" in service and
+        "listOf(activeSet, \"\", NO_COOKIES)" in service,
+    )
+    check(
+        "the quick route has the 15-second handoff bound",
+        'mode == "fast" -> 15_000L' in service,
+    )
 
     print("4) the failure always has a reason")
     check(
@@ -129,6 +155,20 @@ def main():
         "the downloads screen shows the cookie state",
         "defaultSessionDead" in downloads and "customSessionDead" in downloads,
     )
+
+    print("4b) download cards keep fixed geometry while task state changes")
+    item_download = read(os.path.join(REPO_ROOT, "app", "src", "main", "res", "layout", "item_download.xml"))
+    item_folder = read(os.path.join(REPO_ROOT, "app", "src", "main", "res", "layout", "item_folder.xml"))
+    folder_row = read(os.path.join(UTILS_DIR, "..", "views", "PlatformFolderCardRow.kt"))
+    check("progress cards have a fixed height", 'android:layout_height="116dp"' in item_download)
+    check("progress-card status is bounded", 'android:maxLines="2"' in item_download)
+    check("folder rows start at the designed 82dp before binding",
+          'android:layout_height="82dp"' in item_folder and
+          'android:layout_marginStart="16dp"' in item_folder and
+          'android:layout_marginEnd="16dp"' in item_folder)
+    check("folder rows keep the same 82dp height in every mode",
+          "val rowHeight = dp(82f)" in folder_row and
+          "if (imageMode)" not in folder_row)
 
     print("5) the app can be told apart from the old build")
     check("the app shows its own build", "tvAppBuild" in downloads)

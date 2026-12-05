@@ -3,33 +3,49 @@ package com.asghar.downloader.adapters
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.util.TypedValue
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.widget.TextViewCompat
 import com.asghar.downloader.PlatformVideosActivity
 import com.asghar.downloader.R
 import com.asghar.downloader.VideoPlayerActivity
 import com.asghar.downloader.views.AnimatedProgressBar
+import com.asghar.downloader.views.CardFrameSpec
+import com.asghar.downloader.views.PlatformFolderCardRow
 import com.asghar.downloader.databinding.ItemDownloadBinding
 import com.asghar.downloader.utils.RemoteConfig
 import com.asghar.downloader.utils.DownloadStore
 import com.asghar.downloader.utils.ThumbnailCache
 import com.asghar.downloader.utils.DownloadStorage
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 class DownloadsAdapter(
     private val context: Context,
-    private val action: (DownloadStore.Task, String) -> Unit
+    private val action: (DownloadStore.Task, String) -> Unit,
+    private val onStorageSummary: (String, String) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    var backgroundArtMode: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     /**
      * A word for the list, from the settings file.
@@ -84,17 +100,26 @@ class DownloadsAdapter(
         val completed = all.filter { it.status == "completed" }
 
         if (active.isNotEmpty()) {
-            result += ListItem.SectionHeader(
-                word("downloading", "Downloading"), active.size.toString()
-            )
+            // Background-art mode draws its own section title; keeping an
+            // invisible header here still reserves its XML margins and pushes
+            // the first visible card away from the downloaded banner.
+            if (!backgroundArtMode) {
+                result += ListItem.SectionHeader(
+                    word("downloading", "Downloading"), active.size.toString()
+                )
+            }
             active.forEach { result += ListItem.DownloadItem(it) }
         }
 
         val free = runCatching { android.os.Environment.getExternalStorageDirectory().freeSpace }.getOrDefault(0L)
-        result += ListItem.SectionHeader(
-            word("downloaded", "Downloaded"),
-            if (free > 0) "${DownloadStore.formatBytes(free)} ${word("available", "available")}" else ""
-        )
+        val downloadedTitle = word("downloaded", "Downloaded")
+        val availableText = if (free > 0) {
+            "${DownloadStore.formatBytes(free)} ${word("available", "available")}"
+        } else {
+            ""
+        }
+        onStorageSummary(downloadedTitle, availableText)
+        if (!backgroundArtMode) result += ListItem.SectionHeader(downloadedTitle, availableText)
 
         // Platform folders. MP3/audio downloads get their own "<Platform> Audios" folder next to the videos one.
         val order = listOf(
@@ -178,19 +203,142 @@ class DownloadsAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
             is ListItem.SectionHeader -> bindHeader(holder as HeaderHolder, item)
-            is ListItem.DownloadItem -> bindDownload(holder as ItemHolder, item.task)
+            is ListItem.DownloadItem -> {
+                // The background art replaces decorative labels and headers,
+                // not the live download cards. Keep active jobs visible so
+                // their progress and pause/resume controls remain reachable.
+                val view = holder.itemView
+                val params = view.layoutParams
+                view.visibility = View.VISIBLE
+                if (params != null && params.height == 0) {
+                    params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    view.layoutParams = params
+                }
+                bindDownload(holder as ItemHolder, item.task)
+            }
             is ListItem.FolderItem -> bindFolder(holder as FolderHolder, item)
         }
     }
 
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        val view = holder.itemView
+        if (holder.itemViewType == TYPE_FOLDER) {
+            // Folder art contains precise visual coordinates. Avoid the
+            // stagger/translation animation here so it stays put on every return.
+            view.animate().cancel()
+            view.alpha = 1f
+            view.translationX = 0f
+            view.translationY = 0f
+            view.scaleX = 1f
+            view.scaleY = 1f
+            return
+        }
+        if (view.getTag(R.id.downloads_fade_in_done) == true) return
+        view.setTag(R.id.downloads_fade_in_done, true)
+        view.alpha = 0f
+        view.translationY = 12f * view.resources.displayMetrics.density
+        val position = holder.bindingAdapterPosition.coerceAtLeast(0)
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay((position.coerceAtMost(10) * 60L))
+            .setDuration(300L)
+            .start()
+    }
+
     private fun bindHeader(holder: HeaderHolder, item: ListItem.SectionHeader) {
+        val isDownloadingTitle = item.title.equals(word("downloading", "Downloading"), ignoreCase = true)
+        val params = holder.itemView.layoutParams
+        if (backgroundArtMode || isDownloadingTitle) {
+            holder.itemView.visibility = View.GONE
+            if (params != null) { params.height = 0; holder.itemView.layoutParams = params }
+            return
+        }
+        holder.itemView.visibility = View.VISIBLE
+        if (params != null && params.height == 0) {
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            holder.itemView.layoutParams = params
+        }
         holder.title.text = item.title
-        holder.action.text = item.actionText
         holder.action.visibility = if (item.actionText.isBlank()) View.GONE else View.VISIBLE
+        val availableLabel = word("available", "available")
+        val availableAt = item.actionText.lastIndexOf(availableLabel, ignoreCase = true)
+        if (availableAt > 0) {
+            val actionText = SpannableString(item.actionText)
+            actionText.setSpan(
+                ForegroundColorSpan(Color.parseColor("#39E635")), 0, availableAt,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            actionText.setSpan(
+                ForegroundColorSpan(Color.parseColor("#D9FFE3")), availableAt, item.actionText.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            holder.action.text = actionText
+            holder.action.setCompoundDrawablesWithIntrinsicBounds(0, 0, R.drawable.ic_check_inline, 0)
+            holder.action.compoundDrawablePadding = (6f * context.resources.displayMetrics.density).toInt()
+        } else {
+            holder.action.text = item.actionText
+            holder.action.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+        }
     }
 
     private fun bindFolder(holder: FolderHolder, item: ListItem.FolderItem) {
+        // RecyclerView may rebind a still-attached holder after returning from
+        // a player. Keep the whole card and baked Open capsule at its baseline.
+        holder.row.animate().cancel()
+        holder.row.alpha = 1f
+        holder.row.translationX = 0f
+        holder.row.translationY = 0f
+        holder.row.scaleX = 1f
+        holder.row.scaleY = 1f
+        val frame = CardFrameSpec.load(context)
+        holder.row.setCardFrame(frame)
+        val recycler = holder.itemView.parent as? RecyclerView
+        val parentWidth = recycler?.width ?: 0
+        if (parentWidth > 0) {
+            holder.row.layoutForWidth(parentWidth)
+        } else {
+            holder.row.post {
+                val width = (holder.itemView.parent as? RecyclerView)?.width ?: 0
+                if (width > 0) holder.row.layoutForWidth(width)
+            }
+        }
+        val density = context.resources.displayMetrics.density
+        val rowWidthDp = if (parentWidth > 0) {
+            minOf(parentWidth - (2f * CardFrameSpec.ROW_SIDE_MARGIN_DP * density),
+                CardFrameSpec.MAX_ROW_WIDTH_DP * density) / density
+        } else CardFrameSpec.BASE_ROW_WIDTH_DP
+        val k = (rowWidthDp / CardFrameSpec.BASE_ROW_WIDTH_DP).coerceIn(0.85f, 1.25f)
+        val textZoneWidthPx = ((rowWidthDp * (CardFrameSpec.TEXT_R - CardFrameSpec.TEXT_L) - 24f) * density)
+            .roundToInt().coerceAtLeast((64f * density).roundToInt())
+        holder.name.gravity = android.view.Gravity.CENTER
+        holder.metaRow.gravity = android.view.Gravity.CENTER
+        holder.statusRow.gravity = android.view.Gravity.CENTER
+        holder.meta.gravity = android.view.Gravity.CENTER
+        holder.status.gravity = android.view.Gravity.CENTER
+        holder.meta.maxWidth = textZoneWidthPx
+        holder.status.maxWidth = textZoneWidthPx
         holder.name.text = item.platform
+        holder.name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * k)
+        TextViewCompat.setAutoSizeTextTypeUniformWithPresetSizes(
+            holder.name, intArrayOf((12f * k).roundToInt(), (13f * k).roundToInt(), (14f * k).roundToInt()).distinct().sorted().toIntArray(),
+            TypedValue.COMPLEX_UNIT_SP
+        )
+        holder.meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * k)
+        TextViewCompat.setAutoSizeTextTypeUniformWithPresetSizes(
+            holder.meta, intArrayOf((10.5f * k).roundToInt(), (11f * k).roundToInt(), (11.5f * k).roundToInt()).distinct().sorted().toIntArray(),
+            TypedValue.COMPLEX_UNIT_SP
+        )
+        holder.status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * k)
+        TextViewCompat.setAutoSizeTextTypeUniformWithPresetSizes(
+            holder.status, intArrayOf((10.5f * k).roundToInt(), (11f * k).roundToInt(), (11.5f * k).roundToInt()).distinct().sorted().toIntArray(),
+            TypedValue.COMPLEX_UNIT_SP
+        )
+        holder.name.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        holder.name.setShadowLayer(3f * k * density, 0f, 0f, Color.parseColor("#CC9B6EFF"))
+        holder.openText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * k)
+        holder.openText.setShadowLayer(2f * k * density, 0f, 0f, Color.parseColor("#99FFFFFF"))
         // Prefer stored totalBytes; if missing (older tasks), fall back to on-disk / published size.
         val total = item.tasks.sumOf { task ->
             when {
@@ -212,10 +360,27 @@ class DownloadsAdapter(
         holder.meta.text = if (showMeta)
             "${item.tasks.size} $folderWord${if (total > 0) " · ${DownloadStore.formatBytes(total)}" else ""}"
         else ""
+        holder.metaRow.visibility = if (showMeta) View.VISIBLE else View.GONE
+        holder.kindIcon.setImageResource(
+            when {
+                item.kind == "audios" -> R.drawable.ic_folder_audio
+                item.platform.equals("YouTube Videos", ignoreCase = true) -> R.drawable.ic_folder_youtube
+                else -> R.drawable.ic_folder_video
+            }
+        )
         val watched = item.tasks.map { it.watchedPercent }.average().toInt().coerceIn(0, 100)
         holder.status.text = if (watched > 0)
             "$watched% ${stateWord("watched", "watched")}"
         else stateWord("not_open", "Not open")
+        // A clear progress colour: red at 0%, amber at halfway, and green
+        // at 100%. Both the percentage and eye glyph always use the same hue.
+        val watchedColor = if (watched == 0) {
+            Color.parseColor("#9CA3C7")
+        } else {
+            Color.HSVToColor(floatArrayOf(120f * watched / 100f, 0.82f, 1f))
+        }
+        holder.status.setTextColor(watchedColor)
+        holder.statusIcon.setColorFilter(watchedColor)
         val thumbTask = item.tasks.firstOrNull { it.thumbnailUrl.isNotBlank() } ?: item.tasks.firstOrNull()
         loadThumbnail(holder.thumb, thumbTask?.thumbnailUrl, thumbTask?.outputPath)
 
@@ -226,7 +391,29 @@ class DownloadsAdapter(
             })
         }
         holder.itemView.setOnClickListener(open)
+        // Recycled rows must not keep a pressed/focused transform from the
+        // previous folder, otherwise the baked-in Open capsule appears to jump.
+        holder.open.animate().cancel()
+        holder.openContent.animate().cancel()
+        holder.open.scaleX = 1f
+        holder.open.scaleY = 1f
+        holder.open.translationX = 0f
+        holder.open.translationY = 0f
+        holder.openContent.scaleX = 1f
+        holder.openContent.scaleY = 1f
+        holder.openContent.translationX = 0f
+        holder.openContent.translationY = 0f
+        holder.openHighlight.visibility = View.GONE
         holder.open.setOnClickListener(open)
+        holder.open.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> holder.openHighlight.visibility = View.VISIBLE
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    holder.openHighlight.visibility = View.GONE
+            }
+            false
+        }
+        holder.open.onFocusChangeListener = null
     }
 
     /** Best-effort size for completed tasks that were stored without totalBytes. */
@@ -256,7 +443,7 @@ class DownloadsAdapter(
         val thumbKey = task.thumbnailUrl.ifBlank { task.outputPath }
         if (b.ivThumb.tag != thumbKey) {
             b.ivThumb.tag = thumbKey
-            b.ivThumb.setImageResource(R.drawable.thumb_placeholder)
+            b.ivThumb.setImageResource(R.drawable.downloads_thumb_placeholder)
         }
         b.watchProgress.visibility = if (task.watchedPercent > 0) View.VISIBLE else View.GONE
         if (task.watchedPercent > 0) b.watchProgress.progress = task.watchedPercent
@@ -366,8 +553,15 @@ class DownloadsAdapter(
         val remote = remoteUrl.orEmpty()
         val local = localPath.orEmpty()
         val key = remote.ifBlank { local }
-        view.tag = key
-        if (key.isBlank()) return
+        if (key.isBlank()) {
+            view.tag = ""
+            view.setImageResource(R.drawable.downloads_thumb_placeholder)
+            return
+        }
+        if (view.tag != key) {
+            view.tag = key
+            view.setImageResource(R.drawable.downloads_thumb_placeholder)
+        }
         val cached = bitmapCache.get(key) ?: ThumbnailCache.get(context, key)
         if (cached != null) {
             bitmapCache.put(key, cached)
@@ -375,7 +569,7 @@ class DownloadsAdapter(
             return
         }
         thumbExecutor.execute {
-            val bitmap = if (remote.isNotBlank()) ThumbnailCache.loadRemote(context, remote) else null
+            val bitmap = (if (remote.isNotBlank()) ThumbnailCache.loadRemote(context, remote) else null)
                 ?: ThumbnailCache.loadLocal(context, local)
             if (bitmap != null) {
                 ThumbnailCache.put(context, key, bitmap)
@@ -402,10 +596,18 @@ class DownloadsAdapter(
         val action: TextView = v.findViewById(R.id.tvHeaderAction)
     }
     class FolderHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val row: PlatformFolderCardRow = v as PlatformFolderCardRow
         val thumb: ImageView = v.findViewById(R.id.ivFolderThumb)
         val name: TextView = v.findViewById(R.id.tvFolderName)
         val meta: TextView = v.findViewById(R.id.tvFolderMeta)
+        val metaRow: android.widget.LinearLayout = v.findViewById(R.id.llFolderMetaRow)
+        val kindIcon: ImageView = v.findViewById(R.id.ivFolderKind)
+        val statusRow: android.widget.LinearLayout = v.findViewById(R.id.folderStatusRow)
+        val statusIcon: ImageView = v.findViewById(R.id.ivFolderStatus)
         val status: TextView = v.findViewById(R.id.tvFolderStatus)
-        val open: Button = v.findViewById(R.id.btnFolderOpen)
+        val open: View = v.findViewById(R.id.btnFolderOpen)
+        val openContent: View = v.findViewById(R.id.folderOpenContent)
+        val openText: TextView = v.findViewById(R.id.tvFolderOpenText)
+        val openHighlight: View = v.findViewById(R.id.folderOpenHighlight)
     }
 }

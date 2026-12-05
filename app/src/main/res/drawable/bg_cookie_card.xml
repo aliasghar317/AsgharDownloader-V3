@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The horizontal cookies / last-updated card: a purple-to-cyan gradient
+    border around the midnight blue glass (#10162D), with a faint halo
+    outside the border, a violet wash from the left and a soft sheen on the
+    upper part of the glass.
+
+    The soft layers cover the whole glass with several colour stops, because
+    a layer-list item may only be offset by a dimension and never by a
+    fraction.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A faint halo just outside the border. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#597200FF"
+                android:centerColor="#403900C8"
+                android:endColor="#4000C8FF" />
+        </shape>
+    </item>
+    <!-- The gradient border. -->
+    <item android:left="1.8dp" android:top="1.8dp" android:right="1.8dp" android:bottom="1.8dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#CC6B3BFF"
+                android:centerColor="#8A2BFF"
+                android:endColor="#33E8FF" />
+        </shape>
+    </item>
+    <!-- The midnight blue glass. -->
+    <item android:left="3.2dp" android:top="3.2dp" android:right="3.2dp" android:bottom="3.2dp">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="16.5dp" />
+                    <solid android:color="#10162D" />
+                </shape>
+            </item>
+            <!-- A violet wash from the left. -->
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="16.5dp" />
+                    <gradient
+                        android:angle="0"
+                        android:startColor="#3D7200FF"
+                        android:centerColor="#0D7200FF"
+                        android:endColor="#00000000" />
+                </shape>
+            </item>
+            <!-- The sheen across the upper part of the glass. -->
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="16.5dp" />
+                    <gradient android:angle="270">
+                        <item android:offset="0" android:color="#21FFFFFF" />
+                        <item android:offset="0.24" android:color="#00FFFFFF" />
+                        <item android:offset="1" android:color="#00FFFFFF" />
+                    </gradient>
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</layer-list>

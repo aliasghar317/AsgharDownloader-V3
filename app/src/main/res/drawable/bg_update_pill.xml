@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Target-style violet-magenta Update pill with a bright, sharp rim. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <gradient android:angle="0">
+                <item android:offset="0" android:color="#FFFFD5FF" />
+                <item android:offset="0.42" android:color="#FFF238FF" />
+                <item android:offset="1" android:color="#FFD000FF" />
+            </gradient>
+        </shape>
+    </item>
+    <item android:left="1.5dp" android:top="1.5dp" android:right="1.5dp" android:bottom="1.5dp">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <gradient
+                        android:angle="0"
+                        android:startColor="#8D2BFF"
+                        android:centerColor="#C026FF"
+                        android:endColor="#E000FF" />
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <gradient android:angle="270">
+                        <item android:offset="0" android:color="#50FFFFFF" />
+                        <item android:offset="0.22" android:color="#19FFFFFF" />
+                        <item android:offset="0.58" android:color="#00000000" />
+                        <item android:offset="1" android:color="#16000000" />
+                    </gradient>
+                </shape>
+            </item>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <stroke android:width="0.8dp" android:color="#D9FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</layer-list>

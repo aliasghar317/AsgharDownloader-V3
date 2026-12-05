@@ -1,96 +1,179 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/downloadsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0B0B"
-    android:orientation="vertical">
+    android:background="@android:color/transparent"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
+    <!-- Preferred fixed artwork. If it cannot be decoded, the legacy Views below remain visible. -->
+    <com.asghar.downloader.views.DownloadsBackgroundView
+        android:id="@+id/downloadsBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Legacy drawn waves remain as an image-missing fallback only. -->
+    <com.asghar.downloader.views.DownloadsNeonRibbonsView
+        android:id="@+id/downloadsRibbons"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <View
+        android:id="@+id/navScrim"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:layout_gravity="bottom"
+        android:background="#0A0F2A"
+        android:importantForAccessibility="no" />
+
+    <!-- Kept intact for the fallback path and existing settings/status behavior. -->
     <LinearLayout
+        android:id="@+id/downloadsContent"
         android:layout_width="match_parent"
-        android:layout_height="78dp"
-        android:gravity="center_vertical"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp">
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="42dp"
-            android:layout_height="54dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="Back"
-            android:padding="8dp"
-            android:src="@drawable/ic_back"
-            android:tint="#FFFFFF" />
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp">
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="28dp"
+                android:layout_height="44dp"
+                android:layout_gravity="center_vertical|start"
+                android:layout_marginStart="22dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Back"
+                android:padding="2dp"
+                android:src="@drawable/ic_back"
+                android:tint="#FFFFFFFF" />
+            <ImageView
+                android:id="@+id/ivHeaderFolder"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:layout_gravity="center_vertical|start"
+                android:layout_marginStart="65dp"
+                android:src="@drawable/ic_download_folder_neon"
+                android:contentDescription="" />
+            <com.asghar.downloader.views.DownloadsGlowTextView
+                android:id="@+id/tvTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|start"
+                android:layout_marginStart="129dp"
+                android:fontFamily="serif"
+                android:letterSpacing="0.005"
+                android:maxLines="1"
+                android:text="Downloads"
+                android:textColor="#FFFFFFFF"
+                android:textSize="33sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
         <TextView
-            android:id="@+id/tvTitle"
-            android:layout_width="0dp"
+            android:id="@+id/tvCookieStatus"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingStart="22dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="2dp"
+            android:text="Cookies: Checking…"
+            android:textColor="#C6A7FF"
+            android:textSize="11sp" />
+        <TextView
+            android:id="@+id/tvAppBuild"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="22dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="5dp"
+            android:text="App: …"
+            android:textColor="#8490AA"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/tvCrashReport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="7dp"
+            android:text=""
+            android:textColor="#FF718D"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvMain"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:fontFamily="serif"
-            android:text="Downloads"
-            android:textColor="#FFFFFF"
-            android:textSize="30sp"
-            android:textStyle="bold" />
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="70dp" />
+
+        <TextView
+            android:id="@+id/tvEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="28dp"
+            android:gravity="center"
+            android:text="No downloads yet"
+            android:textColor="#A6A2C0"
+            android:textSize="15sp"
+            android:visibility="gone" />
     </LinearLayout>
-    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#262626" />
 
+    <!-- Fixed-image-only labels: the card and its icons are already baked into bg_downloads. -->
     <TextView
-        android:id="@+id/tvCookieStatus"
-        android:layout_width="match_parent"
+        android:id="@+id/tvStorageTitle"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp"
-        android:paddingTop="0dp"
-        android:paddingBottom="4dp"
-        android:text="Cookies: Checking…"
-        android:textColor="#B9A5F4"
-        android:textSize="12sp" />
-
-    <TextView
-        android:id="@+id/tvAppBuild"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp"
-        android:paddingTop="0dp"
-        android:paddingBottom="9dp"
-        android:text="App: …"
-        android:textColor="#7E7E7E"
-        android:textSize="11sp" />
-
-    <!--
-        The last crash, if there was one. It is shown here so that the exact
-        place where the app went down can be read on the phone itself.
-    -->
-    <TextView
-        android:id="@+id/tvCrashReport"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp"
-        android:paddingBottom="9dp"
-        android:text=""
-        android:textColor="#FF6B6B"
-        android:textSize="11sp"
+        android:fontFamily="serif"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:text="Downloaded"
+        android:textColor="#FFFFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
         android:visibility="gone" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvMain"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:overScrollMode="never"
-        android:paddingTop="4dp"
-        android:paddingBottom="20dp" />
-
-    <TextView
-        android:id="@+id/tvEmpty"
-        android:layout_width="match_parent"
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/tvStorageAvailable"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_margin="28dp"
-        android:gravity="center"
-        android:text="No downloads yet"
-        android:textColor="#777777"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:textColor="#D9FFE3"
         android:textSize="15sp"
         android:visibility="gone" />
-</LinearLayout>
+
+    <!-- The star/ribbon footer is retained for the fallback only. -->
+    <LinearLayout
+        android:id="@+id/bottomDecoration"
+        android:layout_width="wrap_content"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="34dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <View android:layout_width="108dp" android:layout_height="2dp" android:background="@drawable/downloads_bottom_line_left" />
+        <View android:layout_width="8dp" android:layout_height="1dp" />
+        <ImageView
+            android:id="@+id/ivDownloadsSparkle"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:alpha="0.96"
+            android:contentDescription=""
+            android:src="@drawable/ic_sparkle" />
+        <View android:layout_width="8dp" android:layout_height="1dp" />
+        <View android:layout_width="108dp" android:layout_height="2dp" android:background="@drawable/downloads_bottom_line_right" />
+    </LinearLayout>
+</FrameLayout>

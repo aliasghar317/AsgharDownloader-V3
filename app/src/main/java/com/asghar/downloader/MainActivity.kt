@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
     // the date is not known right at the start.
     private val dateRunnable = object : Runnable {
         override fun run() {
-            refreshEngineDate()
+            if (engineReady) refreshEngineDate()
             mainHandler.postDelayed(this, 15_000L)
         }
     }
@@ -88,7 +88,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        EdgeToEdge.apply(binding.root)
+        // The insets are put on the content, not on the root: the neon
+        // background of the root must stay edge to edge, under the status
+        // bar and the navigation bar, while the content keeps its padding.
+        EdgeToEdge.apply(binding.homeContent)
+        // Wire the XML quality rows immediately. On a fresh install the
+        // remote quality list is not cached yet, so its first read can be
+        // empty while the remote settings download runs in the background.
+        bindQualitySelectionHandlers()
 
         binding.btnDownload.setOnClickListener { startSelectedDownload() }
         // The date of the engine opens the cookies screen. The Update button
@@ -97,6 +104,15 @@ class MainActivity : AppCompatActivity() {
         binding.tvYtDlpDate.setOnClickListener { startActivity(Intent(this, YouTubeCookiesActivity::class.java)) }
         binding.btnUpdateYtDlpMain.setOnClickListener { updateEngineManually() }
         binding.btnOpenCookies.setOnClickListener { startActivity(Intent(this, YouTubeCookiesActivity::class.java)) }
+        // The whole cookie row is a tap target as well, so the screen opens
+        // from the icon, the words and the check badge alike.
+        applyBrandTypefaces()
+        setQualityHeading(binding.tvQualityLabel.text.toString())
+        positionTitleCrown()
+        installDownloadPressFeedback()
+        binding.rowCookies.setOnClickListener { startActivity(Intent(this, YouTubeCookiesActivity::class.java)) }
+        // The round button on the right of the link field empties it.
+        binding.btnClearUrl.setOnClickListener { binding.etUrl.setText("") }
         // The addresses come from the settings file, so that they can be
         // changed without a new APK.
         binding.btnWhatsapp.setOnClickListener {
@@ -119,7 +135,6 @@ class MainActivity : AppCompatActivity() {
         showOpeningMessage()
         prepareEngine()
         refreshCookieHint()
-        refreshEngineDate()
 
         // The settings that come from the internet.
         //
@@ -159,6 +174,93 @@ class MainActivity : AppCompatActivity() {
      * message says that it worked, so that the person knows that the new
      * settings are really there.
      */
+    /**
+     * Puts the brand faces on every text of the home screen.
+     *
+     * The device this app was screenshotted on renders its system font in
+     * a serif face, so the faces cannot be inherited from the device: they
+     * are chosen here, per role, from the ones that ship in the assets.
+     */
+    private fun applyBrandTypefaces() {
+        fun walk(v: android.view.View) {
+            if (v is android.widget.TextView && v.id != R.id.ivTitleCrown &&
+                v !is com.asghar.downloader.views.BrandTitleView) {
+                v.typeface = when (v.id) {
+                    R.id.tvHeaderTagline, R.id.tvFooterTagline ->
+                        com.asghar.downloader.views.BrandTypefaces.italic(this)
+                    R.id.btnDownloadLabel, R.id.tvQualityLabel, R.id.btnOpenCookies,
+                    R.id.tvYtDlpDate, R.id.btnUpdateYtDlpMain ->
+                        com.asghar.downloader.views.BrandTypefaces.bold(this)
+                    R.id.tvWhatsappLabel, R.id.tvDownloadsLabel, R.id.tvTelegramLabel ->
+                        com.asghar.downloader.views.BrandTypefaces.semibold(this)
+                    else -> com.asghar.downloader.views.BrandTypefaces.regular(this)
+                }
+            }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(binding.root)
+    }
+
+    /** Capitalizes and emphasizes the Q in the quality heading. */
+    private fun setQualityHeading(label: String) {
+        val normalized = label.replace(Regex("(?i)quality"), "Quality")
+        val q = normalized.indexOf("Quality")
+        if (q < 0) {
+            binding.tvQualityLabel.text = label
+            return
+        }
+        val styled = android.text.SpannableString(normalized)
+        styled.setSpan(
+            android.text.style.RelativeSizeSpan(1.2f),
+            q,
+            q + 1,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        binding.tvQualityLabel.text = styled
+    }
+
+    /** Places the crown sticker above the final letters of Downloader. */
+    private fun positionTitleCrown() {
+        val title = binding.tvTitle
+        val crown = binding.ivTitleCrown
+        title.post {
+            if (title.width > 0 && crown.width > 0) {
+                // Keep the crown above the ending "er", as in the supplied
+                // reference, rather than over the join between the two words.
+                crown.x = title.x + title.width - crown.width + 2f * resources.displayMetrics.density
+                crown.translationY = -11f * resources.displayMetrics.density
+            }
+        }
+    }
+
+    /** A brief scale-and-lift response on press, while preserving the click. */
+    private fun installDownloadPressFeedback() {
+        val container = binding.downloadButtonContainer
+        val button = binding.btnDownload
+        val lift = 2f * resources.displayMetrics.density
+        button.setOnTouchListener { _, event ->
+            if (!button.isEnabled) return@setOnTouchListener false
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    container.animate().cancel()
+                    container.animate().scaleX(0.985f).scaleY(0.94f)
+                        .translationY(lift).setDuration(85L).start()
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    container.animate().cancel()
+                    container.animate().scaleX(1f).scaleY(1f)
+                        .translationY(0f).setDuration(135L).start()
+                }
+            }
+            // Let the underlying button receive the gesture and run its
+            // existing download click listener.
+            false
+        }
+    }
+
     private fun forceRemoteRefresh() {
         RemoteConfig.refresh(this, force = true)
         mainHandler.postDelayed({
@@ -234,8 +336,8 @@ class MainActivity : AppCompatActivity() {
         applyRemoteSections()
 
         // 2) The texts.
-        RemoteConfig.label(this, "download")?.let { binding.btnDownload.text = it }
-        RemoteConfig.label(this, "quality")?.let { binding.tvQualityLabel.text = it }
+        RemoteConfig.label(this, "download")?.let { binding.btnDownloadLabel.text = it }
+        RemoteConfig.label(this, "quality")?.let { setQualityHeading(it) }
         RemoteConfig.label(this, "url_hint")?.let { binding.etUrl.hint = it }
         RemoteConfig.label(this, "whatsapp")?.let { binding.tvWhatsappLabel.text = it }
         RemoteConfig.label(this, "downloads")?.let { binding.tvDownloadsLabel.text = it }
@@ -324,6 +426,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * Installs selection handlers on whichever quality rows currently exist.
+     * This is called on the XML-inflated rows before RemoteConfig is fetched,
+     * and again after the remote list reorders/rebuilds those same buttons.
+     */
+    private fun bindQualitySelectionHandlers() {
+        val group = binding.rgQuality
+        for (i in 0 until group.childCount) {
+            val button = group.getChildAt(i) as? RadioButton ?: continue
+            button.setOnClickListener {
+                group.check(button.id)
+                if (!button.isChecked) button.isChecked = true
+            }
+        }
+        group.setOnCheckedChangeListener { _, checkedId ->
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i) as? RadioButton ?: continue
+                child.isChecked = child.id == checkedId
+            }
+        }
+    }
+
+    /**
      * Builds the list of the qualities from the settings file.
      *
      * The names in the file are the ones the app knows: "4k", "1080p",
@@ -358,12 +482,7 @@ class MainActivity : AppCompatActivity() {
             if (firstId < 0) firstId = button.id
             if (button.id == wasChecked) checkedId = button.id
         }
-        group.setOnCheckedChangeListener { _, checkedId ->
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i) as? android.widget.RadioButton ?: continue
-                child.isChecked = child.id == checkedId
-            }
-        }
+        bindQualitySelectionHandlers()
         // The button that was on stays on. When there is none, the first
         // one is used.
         val toCheck = if (checkedId >= 0) checkedId else firstId
@@ -408,8 +527,22 @@ class MainActivity : AppCompatActivity() {
         // The engine is brought up to date every time the app comes to
         // front. Nothing is said about it: the date on the home screen
         // changes by itself, and no message is shown.
-        engineExecutor.execute {
-            runCatching { YoutubeDLManager.updateInBackground(this@MainActivity) }
+        // Do not start the automatic update while the bundled engine is
+        // still being installed during first launch. prepareEngine() starts
+        // the first check after initialization; later foregrounds check here.
+        if (engineReady) {
+            engineExecutor.execute {
+                runCatching {
+                    YoutubeDLManager.updateInBackground(this@MainActivity) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                refreshEngineDate()
+                                refreshEngineState()
+                            }
+                        }
+                    }
+                }
+            }
         }
         // Whether the engine on the phone is the newest one is found out
         // when the app comes to the front, not every few seconds.
@@ -431,15 +564,25 @@ class MainActivity : AppCompatActivity() {
      * shown in the log of the app and on the Downloads screen.
      */
     private fun refreshEngineDate() {
-        engineDate = "Checking…"
-        showEngineLine()
+        // Keep the last known installed date on screen while a fresh disk read
+        // runs. Replacing it with "Checking…" every 15 seconds caused a blank/
+        // flickering date whenever the engine updater was busy.
+        if (engineDate.isBlank()) {
+            engineDate = "Reading date…"
+            showEngineLine()
+        }
         dateExecutor.execute {
-            val date = YoutubeDLManager.installedEngineDateOnly(this)
-            val build = YoutubeDLManager.installedEngineBuild(this)
+            val installed = YoutubeDLManager.installedEngineInfo(this)
+            val date = installed.date
+            val build = installed.build
             mainHandler.post {
                 if (!isFinishing && !isDestroyed) {
-                    engineDate = if (date.isNullOrBlank()) "Date unknown" else date
-                    engineBuild = build
+                    if (date.isNotBlank()) {
+                        engineDate = date
+                        engineBuild = build
+                    } else if (engineDate.isBlank() || engineDate == "Reading date…") {
+                        engineDate = "Date unavailable"
+                    }
                     showEngineLine()
                 }
             }
@@ -447,30 +590,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Puts the date of the engine on the screen, with the word that says
-     * whether it is the newest one after it.
+     * Shows only the installed runtime's date in the compact date field.
      *
-     * The number of the build is a part of the date, so that the two can
-     * be put back together. It is only shown when there is something to
-     * say about it: when the engine on the phone is not the newest one.
-     * When it is the newest one, the date and the word are enough.
+     * Remote status text and nightly build numbers used to be appended here;
+     * on narrow screens they competed with the date and could make it shrink
+     * until it was effectively unreadable. The adjacent caption already says
+     * "Last Updated", so this field now remains a stable, legible date.
      */
     private fun showEngineLine() {
-        val date = engineDate
-        val word = engineMarkWord
-        val build = engineBuild
-        val text = when {
-            // The engine on the phone is the newest one: the date and the
-            // word are enough.
-            word.isBlank() -> date
-            word == LATEST_WORD -> "$date · $word"
-            // The engine on the phone is older: the number of the build
-            // is shown as well, so that the person can see which one it
-            // is.
-            build.isBlank() -> "$date · $word"
-            else -> "$date · $build · $word"
-        }
-        binding.tvYtDlpDate.text = text
+        binding.tvYtDlpDate.text = engineDate.ifBlank { "Date unavailable" }
     }
 
     /**
@@ -537,23 +665,27 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Update in progress…", Toast.LENGTH_SHORT).show()
         engineExecutor.execute {
             val result = YoutubeDLManager.updateToLatest(this)
-            val date = YoutubeDLManager.installedEngineDate(this)
+            val installed = YoutubeDLManager.installedEngineInfo(this)
+            val date = installed.date
+            val build = installed.build
             mainHandler.post {
                 updateRunning = false
                 if (!isFinishing && !isDestroyed) {
                     binding.btnUpdateYtDlpMain.isEnabled = true
                     binding.btnUpdateYtDlpMain.alpha = 1f
-                    engineDate = if (date.isNullOrBlank()) "Date unknown" else date
+                    engineDate = if (date.isBlank()) "Date unknown" else date
+                    engineBuild = build
                     showEngineLine()
                     // The mark next to the date is put right again, so
                     // that it shows the state of the engine that is on the
                     // phone after the update.
                     refreshEngineState()
+                    val displayedDate = date.ifBlank { "Date unknown" }
                     val msg = when (result) {
                         YoutubeDLManager.UpdateResult.UPDATED ->
-                            "yt-dlp updated to $date"
+                            "yt-dlp updated to $displayedDate"
                         YoutubeDLManager.UpdateResult.ALREADY_LATEST ->
-                            "yt-dlp is already up to date ($date)."
+                            "yt-dlp is already up to date ($displayedDate)."
                         YoutubeDLManager.UpdateResult.NO_INTERNET ->
                             "No internet connection. Connect and try again."
                         YoutubeDLManager.UpdateResult.GITHUB_UNREACHABLE ->
@@ -613,108 +745,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showOpeningMessage() {
-        // Reuse the same animated gradient view used for the home-screen
-        // title, so the welcome dialog's heading animates exactly like it
-        // used to (colorful gradient sweep + lightning glow), instead of a
-        // plain static TextView.
-        val density = resources.displayMetrics.density
-        val content = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            // The window is only as big as the words need. The extra
-            // space around them is taken away, so that the window is not
-            // taller than the message.
-            setPadding((18 * density).toInt(), (6 * density).toInt(), (18 * density).toInt(), (2 * density).toInt())
-        }
-        val titleView = com.asghar.downloader.views.GradientTextView(this).apply {
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                (46 * density).toInt()
-            )
-            // The name of the app on the welcome window comes from the
-            // settings file, so that it can be changed without a new APK.
-            RemoteConfig.dialogText(this@MainActivity, "title")?.let { setTitle(it) }
-            // The name of the app is written in the middle of the view by
-            // the view itself, so it stays in the middle of the window.
-        }
-        val messageView = android.widget.TextView(this).apply {
-            // The words come from the settings file, so that they can be
-            // changed without a new APK.
-            text = RemoteConfig.dialogText(this@MainActivity, "body")
-                ?: "Welcome to Asghar Downloader\n\nPaste a video link, choose your preferred quality, and tap Download."
-            setTextColor(0xFF20202A.toInt())
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            gravity = android.view.Gravity.START
-            setLineSpacing(1f, 1.02f)
-            setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-        }
-        content.addView(titleView)
-        content.addView(messageView)
-
-        // The small note under the message - the line that says that only
-        // own content should be downloaded. It is a part of its own in the
-        // settings file, so that it can be taken away without changing the
-        // rest of the message.
-        val noteText = RemoteConfig.dialogText(this@MainActivity, "note")
-        if (!noteText.isNullOrBlank()) {
-            val noteView = android.widget.TextView(this).apply {
-                text = noteText
-                setTextColor(0xFF4A4A55.toInt())
-                textSize = 12f
-                gravity = android.view.Gravity.START
-                setLineSpacing(0f, 1f)
-                setPadding((2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-            }
-            content.addView(noteView)
-        }
-
-        // The permissions are asked for once and once only: the button,
-        // the tap outside the window and the closing of the window all
-        // come here, and only the first one counts.
-        val permissionsAsked = java.util.concurrent.atomic.AtomicBoolean(false)
-        val askOnce = {
-            if (permissionsAsked.compareAndSet(false, true)) requestRequiredPermissions()
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setView(content)
-            .setPositiveButton(RemoteConfig.dialogLabel(this, "get_started") ?: "GET STARTED") { _, _ -> askOnce() }
-            // The window can be closed by a tap outside it as well, not
-            // only by the button. The person should not be stuck on it.
-            .setCancelable(true)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
-                setTextColor(0xFF8B5CF6.toInt())
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            }
-            // The window is only as wide and as tall as the words need.
-            dialog.window?.let { w ->
-                val screenWidth = resources.displayMetrics.widthPixels
-                val wanted = (screenWidth * 0.86f).toInt()
-                w.setLayout(wanted, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
-                // The space around the words that the window adds by
-                // itself is taken away.
-                val decor = w.decorView
-                val pad = (18 * density).toInt()
-                decor.setPadding(pad, (4 * density).toInt(), pad, 0)
-            }
-            // Safety net: force the gradient title to (re)start its
-            // animation once the dialog window is actually visible, in
-            // case onAttachedToWindow fired before the window was ready
-            // to animate.
-            titleView.restartAnimation()
-        }
-        // A tap on the dark space around the window closes it as well.
-        dialog.setOnCancelListener { askOnce() }
-        dialog.setOnDismissListener { askOnce() }
-        dialog.show()
+        com.asghar.downloader.views.WelcomeDialog(this) {
+            requestRequiredPermissions()
+        }.show()
     }
 
     /** Initialize yt-dlp/FFmpeg once while the home screen is open so the first download does not wait. */
     private fun prepareEngine() {
         engineReady = false
         binding.tvEngineStatus.text = "Preparing YouTube engine…"
+        // The pill is the thing that is switched off; the word on it is
+        // dimmed with it, because the word sits in a label of its own now
+        // so that the icon and the word can be centred together.
         binding.btnDownload.isEnabled = false
+        binding.btnDownloadLabel.isEnabled = false
         thread(name = "engine-init") {
             // Startup is strictly offline: only initialize the bundled engine.
             val initialized = YoutubeDLManager.init(this@MainActivity)
@@ -723,12 +767,23 @@ class MainActivity : AppCompatActivity() {
             // said about it: the person sees the new date in the version
             // line on the Downloads screen, and nothing else changes.
             if (ok) {
-                runCatching { YoutubeDLManager.updateInBackground(this@MainActivity) }
+                runCatching {
+                    YoutubeDLManager.updateInBackground(this@MainActivity) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                refreshEngineDate()
+                                refreshEngineState()
+                            }
+                        }
+                    }
+                }
             }
             runOnUiThread {
                 engineReady = ok
                 binding.tvEngineStatus.text = if (ok) "Downloader ready" else "Downloader unavailable"
                 binding.btnDownload.isEnabled = ok
+                binding.btnDownloadLabel.isEnabled = ok
+                if (ok && !isFinishing && !isDestroyed) refreshEngineDate()
             }
         }
     }
@@ -740,7 +795,11 @@ class MainActivity : AppCompatActivity() {
         }
         val url = binding.etUrl.text.toString().trim()
         if (url.isEmpty()) {
-            binding.etUrl.error = "Paste a video link"
+            // The message is a toast and not the error of the field: the
+            // inline error paints a red badge inside the link card and a
+            // tooltip under it, and that tooltip landed on top of the
+            // download button instead of sitting with the design.
+            Toast.makeText(this, "Paste a video link", Toast.LENGTH_SHORT).show()
             return
         }
         if (LinkParser.detectPlatform(url) == "Unknown") {

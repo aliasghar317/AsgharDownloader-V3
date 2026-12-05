@@ -24,7 +24,7 @@ object YoutubeDLManager {
      * app/src/main/res/raw/ytdlp — a recent yt-dlp release, NOT the very old one that the
      * youtubedl-android library itself bundles.
      */
-    private const val BUNDLED_VERSION = "2026.08.30"
+    private const val BUNDLED_VERSION = "2026.12.04.232701"
 
     /** The names of the months, for the short form of the date. */
     private val MONTH_NAMES = listOf(
@@ -77,15 +77,27 @@ object YoutubeDLManager {
     // How long it is waited before the engine is looked at again in the
     // background. A new build comes out once a day, so there is no sense in
     // asking GitHub every time the app is opened.
-    // Two hours. A new build of yt-dlp comes out at night, and this way it
-    // is picked up during the same day.
-    private const val AUTO_UPDATE_INTERVAL_MS = 2L * 60L * 60L * 1000L
+    // Check every 30 minutes by default. This bounds how long a newly
+    // published nightly can remain unseen after the previous successful check.
+    private const val AUTO_UPDATE_INTERVAL_MS = 30L * 60L * 1000L
 
     private const val KEY_LAST_AUTO_UPDATE = "ytdlp_last_auto_update"
 
     // True while the background update is running, so that it does not start
     // a second time.
     private val autoUpdateRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val autoUpdateCallbacksLock = Any()
+    private val pendingAutoUpdateCallbacks = mutableListOf<() -> Unit>()
+
+    // Manual and automatic checks must never download/install over one another.
+    // Both paths ultimately enter updateToLatest(), so this serializes the full
+    // check-download-verify-install transaction without changing its callers.
+    private val updateLock = Any()
+
+    // The updater can spend minutes downloading from GitHub. Reads of the
+    // installed date must not wait for that network transaction; this lock
+    // only guards the brief on-disk replace/copy of the runtime itself.
+    private val runtimeFileLock = Any()
 
     /**
      * Cached runtime version. Reading it costs one extra yt-dlp process launch, so it is
@@ -624,7 +636,16 @@ object YoutubeDLManager {
      * are only written when an update goes all the way through. That way the
      * button always does the right thing, even after the app was updated.
      */
-    fun updateToLatest(context: Context): UpdateResult {
+    fun updateToLatest(context: Context): UpdateResult = synchronized(updateLock) {
+        try {
+            updateToLatestLocked(context)
+        } catch (e: Throwable) {
+            Log.e(TAG, "The yt-dlp update did not complete", e)
+            UpdateResult.FAILED
+        }
+    }
+
+    private fun updateToLatestLocked(context: Context): UpdateResult {
         val app = context.applicationContext
         if (!ready && !init(app)) return UpdateResult.ENGINE_UNAVAILABLE
         if (!hasInternet(app)) return UpdateResult.NO_INTERNET
@@ -901,7 +922,7 @@ object YoutubeDLManager {
      * is there, so that a failure in the middle leaves a working runtime
      * behind.
      */
-    private fun installRuntime(source: File, target: File): Boolean {
+    private fun installRuntime(source: File, target: File): Boolean = synchronized(runtimeFileLock) {
         val backup = File(target.parentFile, "${target.name}.backup")
         runCatching { backup.delete() }
         if (target.exists()) {
@@ -910,8 +931,7 @@ object YoutubeDLManager {
         try {
             source.copyTo(target, overwrite = true)
         } catch (e: Throwable) {
-            // The copy did not work: the old file is put back, so that the
-            // phone keeps a working engine.
+            // The copy did not work: the old file is put back, so the phone keeps a working engine.
             Log.e(TAG, "The new yt-dlp could not be copied in place", e)
             if (backup.exists()) {
                 runCatching {
@@ -919,7 +939,7 @@ object YoutubeDLManager {
                     backup.renameTo(target)
                 }
             }
-            return false
+            return@synchronized false
         }
         if (!target.exists() || target.length() < MIN_RUNTIME_SIZE) {
             Log.e(TAG, "The new yt-dlp is not complete after the copy")
@@ -929,12 +949,12 @@ object YoutubeDLManager {
                     backup.renameTo(target)
                 }
             }
-            return false
+            return@synchronized false
         }
         runCatching { backup.delete() }
         // The version of the runtime changed, so the cached one is dropped.
         cachedRuntimeVersion = ""
-        return true
+        true
     }
 
     /**
@@ -992,18 +1012,21 @@ object YoutubeDLManager {
      * The person sees the result in the version line on the Downloads
      * screen - the date there changes by itself.
      */
-    fun updateInBackground(context: Context) {
+    fun updateInBackground(context: Context, onComplete: (() -> Unit)? = null) {
         val app = context.applicationContext
-        if (autoUpdateRunning.getAndSet(true)) return
+        synchronized(autoUpdateCallbacksLock) {
+            onComplete?.let { pendingAutoUpdateCallbacks.add(it) }
+            if (autoUpdateRunning.getAndSet(true)) return
+        }
         Thread {
             try {
                 if (!hasInternet(app)) {
                     Log.i(TAG, "No internet: the engine is left as it is")
                     return@Thread
                 }
-                // Only once a day. A new build of yt-dlp comes out at night,
-                // and there is no sense in asking GitHub every time the app is
-                // opened.
+                // Check at the configured interval rather than on every
+                // foreground event; the default is short enough to pick up a
+                // new nightly promptly without polling GitHub constantly.
                 val last = prefs(app).getLong(KEY_LAST_AUTO_UPDATE, 0L)
                 val now = System.currentTimeMillis()
                 // How long is waited is taken from the settings file, so
@@ -1038,7 +1061,11 @@ object YoutubeDLManager {
                 // already there keeps working.
                 Log.w(TAG, "The background update did not go through", e)
             } finally {
-                autoUpdateRunning.set(false)
+                val callbacks = synchronized(autoUpdateCallbacksLock) {
+                    autoUpdateRunning.set(false)
+                    pendingAutoUpdateCallbacks.toList().also { pendingAutoUpdateCallbacks.clear() }
+                }
+                callbacks.forEach { callback -> runCatching { callback() } }
             }
         }.apply {
             isDaemon = true
@@ -1306,27 +1333,35 @@ object YoutubeDLManager {
      * the number of the build is only shown when there is something to
      * say about it.
      */
-    fun installedEngineDateOnly(context: Context): String {
-        return installedEngineVersion(context).let { full ->
-            if (full.isBlank()) return ""
-            val version = VERSION_FULL_RE.find(full)?.groupValues?.get(1) ?: full.trim()
-            val p = version.split(".")
-            if (p.size < 3) return version
-            val month = MONTH_NAMES.getOrNull(p[1].toIntOrNull()?.minus(1) ?: 0) ?: p[1]
-            "${p[2]}/$month/${p[0]}"
-        }
-    }
+    data class InstalledEngineInfo(
+        val version: String,
+        val date: String,
+        val build: String
+    )
 
     /**
-     * The number of the build of the engine that is on the phone, or an
-     * empty text when it is not known.
+     * Reads the actual runtime version without waiting for the updater's network
+     * lock. Only the short file read is serialized with the runtime replacement,
+     * so a slow nightly check cannot leave the UI stuck on "Checking…".
      */
-    fun installedEngineBuild(context: Context): String {
+    fun installedEngineInfo(context: Context): InstalledEngineInfo {
         val full = installedEngineVersion(context)
-        if (full.isBlank()) return ""
         val version = VERSION_FULL_RE.find(full)?.groupValues?.get(1) ?: full.trim()
-        return version.split(".").getOrNull(3).orEmpty()
+        val parts = version.split(".")
+        val year = parts.getOrNull(0)?.toIntOrNull()
+        val monthNumber = parts.getOrNull(1)?.toIntOrNull()
+        val day = parts.getOrNull(2)
+        val month = monthNumber?.let { MONTH_NAMES.getOrNull(it - 1) }
+        val date = if (year != null && month != null && day?.toIntOrNull() != null) {
+            "$day/$month/$year"
+        } else ""
+        return InstalledEngineInfo(version, date, parts.getOrNull(3).orEmpty())
     }
+
+    fun installedEngineDateOnly(context: Context): String = installedEngineInfo(context).date
+
+    /** The nightly build number of the runtime actually installed on this phone. */
+    fun installedEngineBuild(context: Context): String = installedEngineInfo(context).build
 
     /**
      * The full version of the engine that is on the phone, with the number
@@ -1395,11 +1430,11 @@ object YoutubeDLManager {
         return tagVersion?.takeIf { it.isNotBlank() } ?: BUNDLED_VERSION
     }
 
-    private fun installedFileVersion(context: Context): String? {
+    private fun installedFileVersion(context: Context): String? = synchronized(runtimeFileLock) {
         val app = context.applicationContext
         val runtimeFile = File(File(File(app.noBackupFilesDir, RUNTIME_BASE_DIR), RUNTIME_YTDLP_DIR), RUNTIME_YTDLP_FILE)
-        if (!runtimeFile.exists() || runtimeFile.length() <= MIN_RUNTIME_SIZE) return null
-        return readVersionFromZipApp(runtimeFile)
+        if (!runtimeFile.exists() || runtimeFile.length() <= MIN_RUNTIME_SIZE) return@synchronized null
+        readVersionFromZipApp(runtimeFile)
     }
 
     /**

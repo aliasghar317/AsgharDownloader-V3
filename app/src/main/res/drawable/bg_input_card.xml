@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The link input card: a bright purple-to-blue gradient border around the
+    dark glass (#0B1025), with a faint sheen across the top of the glass so
+    the card reads as a pane of glass rather than a flat box.
+
+    The border is the first layer and the glass an inset second layer,
+    which is the standard way to get a gradient border out of shape
+    drawables. The sheen and the bounce light are layered over the whole
+    glass with several colour stops, because a layer-list item may only be
+    offset by a dimension and never by a fraction.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A faint halo just outside the border. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="22dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#66B026FF"
+                android:centerColor="#4D7C1BFF"
+                android:endColor="#4D155BFF" />
+        </shape>
+    </item>
+    <!-- The gradient border. -->
+    <item android:left="1.8dp" android:top="1.8dp" android:right="1.8dp" android:bottom="1.8dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#CC5B3BFF"
+                android:centerColor="#E02BFF"
+                android:endColor="#5BA0FF" />
+        </shape>
+    </item>
+    <!-- The dark glass, with its sheen and bounce light. -->
+    <item android:left="3.2dp" android:top="3.2dp" android:right="3.2dp" android:bottom="3.2dp">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <solid android:color="#0B1025" />
+                </shape>
+            </item>
+            <!-- The sheen across the upper part of the glass. -->
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <gradient android:angle="270">
+                        <item android:offset="0" android:color="#26FFFFFF" />
+                        <item android:offset="0.26" android:color="#00FFFFFF" />
+                        <item android:offset="1" android:color="#00FFFFFF" />
+                    </gradient>
+                </shape>
+            </item>
+            <!-- A cool bounce along the bottom edge. -->
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="18.5dp" />
+                    <gradient android:angle="270">
+                        <item android:offset="0" android:color="#00000000" />
+                        <item android:offset="0.78" android:color="#00000000" />
+                        <item android:offset="1" android:color="#2600C8FF" />
+                    </gradient>
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</layer-list>
